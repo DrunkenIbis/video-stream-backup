@@ -1,0 +1,17 @@
+.venv/
+.private/
+.gui/
+downloads/
+__pycache__/
+*.log
+*.zip
+.env
+.env.*
+*.pyc
+.pytest_cache/
+/catalog.json
+/episodes.csv
+/TESTS.md
+/evidence/*
+!/evidence/series.json
+/tests/manual_*.py
