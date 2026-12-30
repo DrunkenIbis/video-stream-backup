@@ -1,0 +1,21 @@
+services:
+  subscriptions:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: localhost/tv-backup-subscriptions:local
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    shm_size: 1gb
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./container-data:/config:Z
+      - ./downloads:/downloads:Z
+      # Shared with the desktop login flow; never use private :Z here.
+      - ./.private:/auth:ro,z
+    command: ["serve", "--poll-seconds", "10"]

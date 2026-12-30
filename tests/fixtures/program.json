@@ -1,0 +1,17 @@
+{
+  "item": {
+    "id": "9917cb78-0ac2-4563-aa93-b5516aafc00a",
+    "customId": "urn:dr:ocs:tv:content:playable:00852006480",
+    "type": "program",
+    "title": "Paw Patrol - Ready Race Rescue",
+    "duration": 2536,
+    "path": "/program/paw-patrol-_-ready-race-rescue_634949",
+    "watchPath": "/se/paw-patrol-_-ready-race-rescue_634949",
+    "shortDescription": "Adventure Bay 500 er i gang. Vovserne er klar til at være mekanikere for deres yndlingsracerkører, Drønet. Da den legendariske racerkører ikke kan køre i mesterskabsløbet, får han Marshall til at sætte sig bag rattet og køre i hans sted. Udløber: 17. jan.",
+    "images": {
+      "poster": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701M6ZSGGT0W33QPDAY3EAFDT3Y%27&entityId=%279917cb78-0ac2-4563-aa93-b5516aafc00a%27&entityType=%27Item%27&Width=720&Height=1080",
+      "tile": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701M6ZSGGT33BKJYB0XCHMXC91J%27&entityId=%279917cb78-0ac2-4563-aa93-b5516aafc00a%27&entityType=%27Item%27&Width=1024&Height=576",
+      "wallpaper": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701M6ZSGGT2CW3VTW8S8ZJZYJJ9%27&entityId=%279917cb78-0ac2-4563-aa93-b5516aafc00a%27&entityType=%27Item%27&Width=1920&Height=1080"
+    }
+  }
+}

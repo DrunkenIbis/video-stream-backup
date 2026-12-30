@@ -1,0 +1,49 @@
+{
+  "item": {
+    "id": "95dd315a-4729-4bf3-8158-5c276cb7716d",
+    "type": "episode",
+    "title": "Walter og Trofast: En særlig ferietur",
+    "path": "/episode/00853281380",
+    "watchPath": "/se/00853281380",
+    "seasonId": "1c9f889f-09bd-42b3-9477-9da3841cc6a7",
+    "showId": "662fdb69-9d19-4e4f-8868-09d62eda173d",
+    "episodeNumber": 1,
+    "duration": 1360,
+    "shortDescription": "Modellervoksfilm om det skøre par. I denne film har de ikke noget ost i huset - men så kan man da selvfølgelig altid tage en tur til månen. Udløber: 27. jan. 2027",
+    "customId": "urn:dr:ocs:tv:content:playable:00853281380",
+    "images": {
+      "poster": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701MA4MHJ21PN9Z2CA3QZMEBX4R%27&entityId=%2795dd315a-4729-4bf3-8158-5c276cb7716d%27&entityType=%27Item%27&Width=720&Height=1080",
+      "tile": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701MA4MHJ2137NJNY2MGJN06SX2%27&entityId=%2795dd315a-4729-4bf3-8158-5c276cb7716d%27&entityType=%27Item%27&Width=1024&Height=576",
+      "wallpaper": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701MA4MHJ21CAEB8J8RVJPWK87M%27&entityId=%2795dd315a-4729-4bf3-8158-5c276cb7716d%27&entityType=%27Item%27&Width=1920&Height=1080"
+    },
+    "season": {
+      "id": "1c9f889f-09bd-42b3-9477-9da3841cc6a7",
+      "type": "season",
+      "title": "Walter og Trofast",
+      "path": "/saeson/751935588000",
+      "seasonId": "1c9f889f-09bd-42b3-9477-9da3841cc6a7",
+      "showId": "662fdb69-9d19-4e4f-8868-09d62eda173d",
+      "seasonNumber": 1,
+      "shortDescription": "Makkerparret Walther og hans trofaste hund Trofast oplever store og små eventyr i deres jagt på en hyggelig tilværelse - og god ost til kiksene. Oscar-belønnet filmserie af den engelske animator Nick Park.",
+      "customId": "urn:dr:ocs:tv:content:season:751935588000",
+      "images": {
+        "poster": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701MA4MH07Y6NEND4TCHS4QFZ95%27&entityId=%271c9f889f-09bd-42b3-9477-9da3841cc6a7%27&entityType=%27Item%27&Width=720&Height=1080",
+        "tile": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701MA4MH07W04BMM0RV5MSPTCEC%27&entityId=%271c9f889f-09bd-42b3-9477-9da3841cc6a7%27&entityType=%27Item%27&Width=1024&Height=576",
+        "wallpaper": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701MA4MH07W6TGJQ4ZKC84M332D%27&entityId=%271c9f889f-09bd-42b3-9477-9da3841cc6a7%27&entityType=%27Item%27&Width=1920&Height=1080"
+      },
+      "show": {
+        "id": "662fdb69-9d19-4e4f-8868-09d62eda173d",
+        "type": "show",
+        "title": "Walter og Trofast",
+        "path": "/serie/1903233354000",
+        "shortDescription": "Makkerparret Walther og hans trofaste hund Trofast oplever store og små eventyr i deres jagt på en hyggelig tilværelse - og god ost til kiksene. Oscar-belønnet filmserie af den engelske animator Nick Park.",
+        "customId": "urn:dr:ocs:tv:content:series:1903233354000",
+        "images": {
+          "poster": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701M7MSA77G5SXXH63V1SA1AZD6%27&entityId=%27662fdb69-9d19-4e4f-8868-09d62eda173d%27&entityType=%27Item%27&Width=720&Height=1080",
+          "tile": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701M7MSA77KFRYKZQCS5HK0S7GY%27&entityId=%27662fdb69-9d19-4e4f-8868-09d62eda173d%27&entityType=%27Item%27&Width=1024&Height=576",
+          "wallpaper": "https://shain-api.drtv-platform.dr.dk/v1/dataservice/ResizeImage/$value?ResizeAction='fill'&HorizontalAlignment='center'&VerticalAlignment='top'&Source=0&ImageId=%2701M7MSA77J56RVQARR4BD7ZH0P%27&entityId=%27662fdb69-9d19-4e4f-8868-09d62eda173d%27&entityType=%27Item%27&Width=1920&Height=1080"
+        }
+      }
+    }
+  }
+}

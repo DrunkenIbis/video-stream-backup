@@ -1,0 +1,11 @@
+# Deny by default: only these backend sources enter the build context.
+**
+!Dockerfile
+!.dockerignore
+!requirements.txt
+!drtv_backup.py
+!media_backup.py
+!episode_files.py
+!episode_status.py
+!subscriptions.py
+!subscription_service.py

@@ -55,17 +55,17 @@ def scan_episode_status(root, episodes):
     try:
         for ep in episodes:
             try:
-                series = safe_component(ep['series'])
+                series = episode_stem(ep) if ep.get('content_type') == 'program' else safe_component(ep['series'])
                 if series == '.private':
                     raise OSError('Unsafe directory')
                 series_fd = os.open(series, _DIR_FLAGS, dir_fd=fd)
                 try:
-                    season_fd = os.open(f"Season {ep['season_number']:02d}", _DIR_FLAGS,
-                                        dir_fd=series_fd)
+                    season_fd = (os.dup(series_fd) if ep.get('content_type') == 'program' else
+                                 os.open(f"Season {ep['season_number']:02d}", _DIR_FLAGS, dir_fd=series_fd))
                 finally:
                     os.close(series_fd)
                 try:
-                    key = (series, ep['season_number'])
+                    key = (series, ep.get('content_type'), ep['season_number'])
                     if key not in inventories:
                         inventories[key] = _inventory(season_fd)
                     result[str(ep['id'])] = _episode_status(season_fd, ep, inventories[key])

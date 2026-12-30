@@ -27,17 +27,23 @@ def episode_stem(episode):
     legacy = str(uuid.uuid5(uuid.NAMESPACE_URL, 'media-backup:episode:' + str(episode['id'])))
     series = episode.get('series')
     numbers = [episode.get('season_number'), episode.get('episode_number')]
-    if not isinstance(series, str) or not _clean(series):
-        return legacy
-    if any(isinstance(n, bool) or not re.fullmatch(r'\d{1,6}', str(n)) for n in numbers):
-        return legacy
-    title = episode.get('title') or ''
-    title = title if isinstance(title, str) else ''
-    title = re.sub(r'^\s*' + re.escape(series.strip()) + r'\s*(?::|[-–—])\s*', '', title,
-                   count=1, flags=re.IGNORECASE)
-    if title.strip().casefold() == series.strip().casefold():
-        title = ''
-    stem = _clean(f'{_clean(series)} S{int(numbers[0]):02d}E{int(numbers[1]):02d} {_clean(title)}')
+    if episode.get('content_type') == 'program':
+        title = episode.get('title')
+        if not isinstance(title, str) or not _clean(title):
+            return legacy
+        stem = _clean(title)
+    else:
+        if not isinstance(series, str) or not _clean(series):
+            return legacy
+        if any(isinstance(n, bool) or not re.fullmatch(r'\d{1,6}', str(n)) for n in numbers):
+            return legacy
+        title = episode.get('title') or ''
+        title = title if isinstance(title, str) else ''
+        title = re.sub(r'^\s*' + re.escape(series.strip()) + r'\s*(?::|[-–—])\s*', '', title,
+                       count=1, flags=re.IGNORECASE)
+        if title.strip().casefold() == series.strip().casefold():
+            title = ''
+        stem = _clean(f'{_clean(series)} S{int(numbers[0]):02d}E{int(numbers[1]):02d} {_clean(title)}')
     if re.fullmatch(r'(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])', stem.split('.', 1)[0].rstrip()):
         stem = '_' + stem
     if len(stem.encode('utf-8')) > 200:

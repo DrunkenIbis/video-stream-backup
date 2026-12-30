@@ -51,18 +51,18 @@ class MediaTests(unittest.TestCase):
             dict(format_id='en', vcodec='none', acodec='aac', language='en'),
             dict(format_id='da', vcodec='none', acodec='aac', language='dan'),
         ]
-        self.assertEqual([x['format_id'] for x in m.select_formats(formats)], ['v2', 'da'])
+        self.assertEqual([x['format_id'] for x in m.select_formats(formats, preferred_audio_language='da')], ['v2', 'da'])
         with self.assertRaises(m.MediaBackupError):
-            m.select_formats(formats[:3], allow_unknown_audio=True)
+            m.select_formats(formats[:3], allow_unknown_audio=True, preferred_audio_language='da')
         formats[-1].pop('language')
         with self.assertRaises(m.MediaBackupError):
-            m.select_formats(formats)
+            m.select_formats(formats, preferred_audio_language='da')
         with self.assertRaises(m.MediaBackupError):
-            m.select_formats(formats, allow_unknown_audio=True)
-        self.assertEqual(len(m.select_formats([formats[1], formats[-1]], allow_unknown_audio=True)), 2)
+            m.select_formats(formats, allow_unknown_audio=True, preferred_audio_language='da')
+        self.assertEqual(len(m.select_formats([formats[1], formats[-1]], allow_unknown_audio=True, preferred_audio_language='da')), 2)
         formats[1]['has_drm'] = True
         with self.assertRaises(m.MediaBackupError):
-            m.select_formats(formats)
+            m.select_formats(formats, preferred_audio_language='da')
 
     def make_hls(self):
         def ff(*args):
@@ -186,9 +186,9 @@ class MediaTests(unittest.TestCase):
         master = self.root / 'master.m3u8'
         master.write_text(master.read_text().replace('LANGUAGE="da",', ''))
         episode = dict(id='unknown', title='Synthetic', duration=2)
-        m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', allow_unknown_audio=True)
+        m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', allow_unknown_audio=True, preferred_audio_language='da')
         with self.assertRaises(m.MediaBackupError):
-            m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out')
+            m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', preferred_audio_language='da')
 
     def test_real_dash_download(self):
         m = self.engine()
@@ -322,25 +322,25 @@ class MediaTests(unittest.TestCase):
         import inspect
         self.assertIn('trusted_api_audio_language', inspect.signature(m.download_episode).parameters)
         formats = [dict(format_id='v', vcodec='h264', acodec='none', height=1080), dict(format_id='a', vcodec='none', acodec='aac', language='en')]
-        self.assertEqual(len(m.select_formats(formats, trusted_api_audio_language='da')), 2)
+        self.assertEqual(len(m.select_formats(formats, trusted_api_audio_language='da', preferred_audio_language='da')), 2)
         with self.assertRaises(m.MediaBackupError):
-            m.select_formats(formats + [dict(format_id='b', vcodec='none', acodec='aac', language='de')], trusted_api_audio_language='da')
+            m.select_formats(formats + [dict(format_id='b', vcodec='none', acodec='aac', language='de')], trusted_api_audio_language='da', preferred_audio_language='da')
         with self.assertRaises(m.MediaBackupError):
-            m.select_formats(formats, trusted_api_audio_language='en')
+            m.select_formats(formats, trusted_api_audio_language='en', preferred_audio_language='da')
         self.make_hls()
         master = self.root / 'master.m3u8'
         master.write_text(master.read_text().replace('LANGUAGE="da"', 'LANGUAGE="en"'))
         episode = dict(id='api-vouched', duration=2)
-        result = m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', trusted_api_audio_language='da')
+        result = m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', trusted_api_audio_language='da', preferred_audio_language='da')
         saved = json.loads(Path(result['path']).with_suffix('.verified.json').read_text())
         self.assertEqual(saved['audio_language'], 'da')
         self.assertEqual(saved['audio_language_source'], 'trusted_api')
         self.assertEqual(saved['manifest_audio_languages'], ['en'])
         self.assertFalse(saved['auditory_language_verified'])
-        again = m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', trusted_api_audio_language='da')
+        again = m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', trusted_api_audio_language='da', preferred_audio_language='da')
         self.assertEqual(again['status'], 'skipped')
         with self.assertRaises(m.MediaBackupError):
-            m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out')
+            m.download_episode(episode, self.base + 'master.m3u8', self.root / 'out', preferred_audio_language='da')
 
 
 if __name__ == '__main__':

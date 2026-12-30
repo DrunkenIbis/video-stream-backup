@@ -134,7 +134,7 @@ def command_for(action, url, output, workspace, ffmpeg='', limit=0, keep_going=F
     catalog_path(url)
     if type(max_height) is not int or max_height not in QUALITY_CHOICES.values():
         raise ValueError('Vælg en gyldig videokvalitet.')
-    if action not in ('catalog', 'login', 'backup') or limit < 0 or subtitle_mode not in SUBTITLE_MODES.values():
+    if action not in ('catalog', 'login', 'backup', 'diagnose') or limit < 0 or subtitle_mode not in SUBTITLE_MODES.values():
         raise ValueError('Ugyldig handling eller episodegrænse.')
     if (type(rate_limit) is not int or rate_limit < 0 or not all(math.isfinite(x) for x in (pause_min, pause_max))
             or not 0 <= pause_min <= pause_max):
@@ -143,6 +143,11 @@ def command_for(action, url, output, workspace, ffmpeg='', limit=0, keep_going=F
     command = [str(backend_python) if backend_python.is_file() else sys.executable, '-u', str(ROOT / 'drtv_backup.py'), action, url,
                '--output', str(output), '--state', str(workspace / '.private/browser-state.json'),
                '--log-file', str(workspace / '.gui/backup.log')]
+    if action == 'diagnose':
+        if not episode_ids or limit:
+            raise ValueError('Markér mindst én episode til diagnose.')
+        for identity in episode_ids:
+            command += ['--episode-id', str(identity)]
     if action == 'backup':
         if episode_ids is not None:
             if not episode_ids or limit:
@@ -211,7 +216,7 @@ class App:
                                                     if type(saved_height) is int and height == saved_height), 'Bedste tilgængelige'))
         self.subtitle_label = tk.StringVar(value=next((label for label, mode in SUBTITLE_MODES.items()
                                                       if mode == saved_mode), 'Begge dele'))
-        self.status = tk.StringVar(value='Indsæt et DRTV-link til en serie eller sæson.')
+        self.status = tk.StringVar(value='Indsæt et DRTV-link til en serie, sæson, episode eller et program.')
         root.title('DRTV Backup')
         root.geometry('1000x850')
         root.minsize(900, 760)
@@ -225,7 +230,7 @@ class App:
         style.configure('TButton', padding=(8, 4))
         style.configure('Title.TLabel', font=(family, 22, 'bold'))
         style.configure('Treeview', rowheight=26)
-        frame = ttk.Frame(root, padding=22)
+        frame = ttk.Frame(root, padding=16)
         frame.pack(fill='both', expand=True)
         frame.columnconfigure(1, weight=1)
         frame.rowconfigure(7, weight=2)
@@ -233,12 +238,12 @@ class App:
         ttk.Label(frame, text='DRTV Backup', style='Title.TLabel').grid(row=0, column=0, columnspan=3, sticky='w')
         self.dark_toggle = ttk.Checkbutton(frame, text='Mørkt tema', variable=self.dark_mode, command=self.theme_changed)
         self.dark_toggle.grid(row=0, column=2, sticky='e')
-        ttk.Label(frame, text='Privat offlinebibliotek · MP4 · dansk lyd · kun autoriserede, DRM-frie streams').grid(
-            row=1, column=0, columnspan=3, sticky='w', pady=(3, 18))
+        ttk.Label(frame, text='Privat offlinebibliotek · MP4 · alle lydsprog · kun autoriserede, DRM-frie streams', style='Muted.TLabel').grid(
+            row=1, column=0, columnspan=3, sticky='w', pady=(3, 12))
         ttk.Label(frame, text='DRTV-link').grid(row=2, column=0, sticky='w', padx=(0, 12))
         self.url_entry = ttk.Entry(frame, textvariable=self.url)
         self.url_entry.grid(row=2, column=1, sticky='ew', pady=4)
-        self.catalog_button = ttk.Button(frame, text='Vis episoder', command=lambda: self.start('catalog'))
+        self.catalog_button = ttk.Button(frame, text='Vis episoder', style='Accent.TButton', command=lambda: self.start('catalog'))
         self.catalog_button.grid(row=2, column=2, padx=(10, 0))
         self.url_entry.bind('<Return>', lambda _: self.start('catalog'))
         ttk.Label(frame, text='Gem i').grid(row=3, column=0, sticky='w')
@@ -279,6 +284,9 @@ class App:
         self.quality_choice.pack(side='left', padx=10)
         self.quality_choice.bind('<<ComboboxSelected>>', self.quality_changed)
         ttk.Label(quality_row, text='Aldrig opskalering · ingen genkodning').pack(side='left')
+        self.diagnose_button = ttk.Button(quality_row, text='Diagnose af valgte…', state='disabled',
+                                          command=lambda: self.start('diagnose'))
+        self.diagnose_button.pack(side='right')
         rate_row.pack(fill='x', pady=(10, 0))
         ttk.Label(rate_row, text='Maks. hastighed:').pack(side='left')
         rate_entry = ttk.Entry(rate_row, textvariable=self.rate_value, width=9)
@@ -306,12 +314,14 @@ class App:
         self.rate_unit_choice.bind('<<ComboboxSelected>>', self.transfer_changed)
         actions = ttk.Frame(frame)
         actions.grid(row=6, column=0, columnspan=3, sticky='ew', pady=(0, 12))
-        self.start_button = ttk.Button(actions, text='Download 0 valgte', command=lambda: self.start('backup'), state='disabled')
+        self.start_button = ttk.Button(actions, text='Download 0 valgte', style='Accent.TButton', command=lambda: self.start('backup'), state='disabled')
         self.start_button.pack(side='left')
         self.stop_button = ttk.Button(actions, text='Stop', command=self.stop, state='disabled')
         self.stop_button.pack(side='left', padx=8)
         self.login_button = ttk.Button(actions, text='Log ind på DRTV', command=lambda: self.start('login'))
         self.login_button.pack(side='left')
+        self.subscriptions_button = ttk.Button(actions, text='Abonnementer…', command=lambda: self.subscriptions.show())
+        self.subscriptions_button.pack(side='left', padx=8)
         ttk.Button(actions, text='Åbn downloadmappe', command=self.open_folder).pack(side='right')
         self.refresh_files_button = ttk.Button(actions, text='Opdatér filstatus', command=self.refresh_file_status)
         self.refresh_files_button.pack(side='right', padx=8)
@@ -333,23 +343,27 @@ class App:
         self.progress.grid(row=8, column=0, columnspan=3, sticky='ew', pady=(12, 8))
         ttk.Label(frame, textvariable=self.status, wraplength=900).grid(row=9, column=0, columnspan=3, sticky='w')
         mono = 'Liberation Mono' if 'liberation mono' in families else 'TkFixedFont'
-        self.log = ScrolledText(frame, height=6, wrap='word', state='disabled', font=(mono, 10))
+        self.log = ScrolledText(frame, height=6, wrap='word', state='disabled', font=(mono, 10),
+                                borderwidth=0, highlightthickness=1, padx=8, pady=6)
         self.log.grid(row=10, column=0, columnspan=3, sticky='nsew', pady=(10, 0))
         self.controls = [self.url_entry, self.output_entry, self.ffmpeg_entry, self.catalog_button,
                          self.folder_button, self.ffmpeg_button, self.select_all_button, self.clear_selection_button, self.keep_check,
-                         self.start_button, self.login_button, self.subtitle_choice, self.quality_choice] + self.transfer_controls
+                         self.start_button, self.login_button, self.subtitle_choice, self.quality_choice,
+                         self.diagnose_button] + self.transfer_controls
         self.url_entry.focus_set()
         self.url.trace_add('write', self.url_changed)
         self.output.trace_add('write', self.refresh_file_status)
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.apply_theme()
+        from subscriptions_ui import SubscriptionManager
+        self.subscriptions = SubscriptionManager(self)
 
     def apply_theme(self):
         dark = self.dark_mode.get()
-        bg, field, fg = ('#20242b', '#161a20', '#edf0f5') if dark else ('#f3f4f6', '#ffffff', '#20242b')
-        button, hover, border = ('#303641', '#414b59', '#515b6b') if dark else ('#e3e7ed', '#d2dbe6', '#a8b2c0')
-        muted = '#a4adbb' if dark else '#616975'
-        selected = '#285a91'
+        bg, field, fg = ('#232323', '#1b1b1b', '#eeeeee') if dark else ('#f3f4f6', '#ffffff', '#20242b')
+        button, hover, border = ('#2c2c2c', '#383838', '#414141') if dark else ('#e3e7ed', '#d2dbe6', '#a8b2c0')
+        muted = '#b0b0b0' if dark else '#616975'
+        selected = '#326da8'
         style = ttk.Style(self.root)
         self.root.configure(background=bg)
         style.configure('.', background=bg, foreground=fg, bordercolor=border,
@@ -357,21 +371,39 @@ class App:
                         selectforeground='#ffffff', insertcolor=fg)
         for name in ('TFrame', 'TLabel', 'TCheckbutton'):
             style.configure(name, background=bg, foreground=fg)
+        style.configure('Muted.TLabel', foreground=muted)
+        style.configure('TButton', relief='flat', borderwidth=1, lightcolor=border, darkcolor=border)
+        style.map('TButton', bordercolor=[('focus', selected), ('!focus', border)],
+                  lightcolor=[('focus', selected), ('!focus', border)],
+                  darkcolor=[('focus', selected), ('!focus', border)])
         style.map('TCheckbutton', background=[('active', bg)], foreground=[('disabled', muted)],
                   indicatorbackground=[('disabled', button), ('selected', selected), ('!selected', field)])
         for name in ('TButton', 'Treeview.Heading', 'TScrollbar'):
             style.configure(name, background=button, foreground=fg, arrowcolor=fg)
             style.map(name, background=[('disabled', bg), ('pressed', selected), ('active', hover)],
                       foreground=[('disabled', muted), ('pressed', '#ffffff')])
+        style.configure('Accent.TButton', background=selected, foreground='#ffffff',
+                        bordercolor=selected, lightcolor=selected, darkcolor=selected)
+        style.map('Accent.TButton',
+                  background=[('disabled', button), ('pressed', '#245383'), ('active', '#3c7fbe')],
+                  foreground=[('disabled', muted), ('!disabled', '#ffffff')],
+                  bordercolor=[('focus', '#8ebdf0'), ('disabled', border), ('!disabled', selected)],
+                  lightcolor=[('focus', '#8ebdf0'), ('disabled', border), ('!disabled', selected)],
+                  darkcolor=[('focus', '#8ebdf0'), ('disabled', border), ('!disabled', selected)])
         for name in ('TEntry', 'TCombobox', 'TSpinbox'):
             style.configure(name, fieldbackground=field, background=button, foreground=fg,
-                            arrowcolor=fg, insertcolor=fg)
+                            arrowcolor=fg, insertcolor=fg, borderwidth=1, lightcolor=border, darkcolor=border)
+            style.map(name, bordercolor=[('focus', selected), ('!focus', border)],
+                      lightcolor=[('focus', selected), ('!focus', border)],
+                      darkcolor=[('focus', selected), ('!focus', border)])
             style.map(name, fieldbackground=[('disabled', bg), ('readonly', field)],
                       foreground=[('disabled', muted), ('readonly', fg)],
                       selectbackground=[('!disabled', selected)], selectforeground=[('!disabled', '#ffffff')])
         style.configure('Treeview', background=field, fieldbackground=field, foreground=fg)
         style.map('Treeview', background=[('selected', selected)], foreground=[('selected', '#ffffff')])
-        style.configure('Horizontal.TProgressbar', background='#5294d6', troughcolor=field)
+        style.configure('Treeview.Heading', relief='flat')
+        style.configure('Horizontal.TProgressbar', background=selected, troughcolor=field,
+                        borderwidth=0, thickness=4, lightcolor=selected, darkcolor=selected)
         self.log.configure(background=field, foreground=fg, insertbackground=fg,
                            selectbackground=selected, selectforeground='#ffffff',
                            highlightbackground=border, highlightcolor=selected)
@@ -419,13 +451,15 @@ class App:
         count = len(self.selected_episode_ids())
         self.start_button.configure(text=f'Download {count} valgte')
         self.start_button.state(['!disabled'] if count else ['disabled'])
+        self.diagnose_button.state(['!disabled'] if count else ['disabled'])
 
     def show_catalog(self, cat):
         self.episodes.delete(*self.episodes.get_children())
         self.catalog_episodes = [dict(ep, series=ep.get('series') or cat['title']) for ep in cat['episodes']]
         self.file_rows = {}
         for ep in self.catalog_episodes:
-            row = self.episodes.insert('', 'end', values=(f'S{ep["season_number"]:02d}E{ep["episode_number"]:02d}', ep['title'], 'Kontrollerer…'))
+            number = 'Program' if ep.get('content_type') == 'program' else f'S{ep["season_number"]:02d}E{ep["episode_number"]:02d}'
+            row = self.episodes.insert('', 'end', values=(number, ep['title'], 'Kontrollerer…'))
             self.file_rows[str(ep['id'])] = row
         self.selection_changed()
         self.refresh_file_status()
@@ -613,17 +647,21 @@ class App:
             catalog_path(url)
             if not self.output.get().strip():
                 raise ValueError('Vælg en downloadmappe.')
-            episode_ids = self.selected_episode_ids() if action == 'backup' else None
-            if action == 'backup' and not episode_ids:
+            episode_ids = self.selected_episode_ids() if action in ('backup', 'diagnose') else None
+            if action in ('backup', 'diagnose') and not episode_ids:
                 raise ValueError('Klik Vis episoder og markér mindst én episode i listen.')
             limit = 0
             output = Path(self.output.get()).expanduser().resolve()
             target = self.cache / 'catalog.json' if action == 'catalog' else output
+            if action == 'diagnose':
+                target = self.cache / 'playback-diagnostic.json'
             command = command_for(action, url, target, self.workspace,
                                   self.ffmpeg.get().strip(), limit, self.keep_going.get(),
                                   subtitle_mode=SUBTITLE_MODES[self.subtitle_label.get()], episode_ids=episode_ids,
                                   max_height=QUALITY_CHOICES[self.quality_label.get()], **self.transfer_values())
             self.save_preferences()
+            if action == 'diagnose':
+                target.unlink(missing_ok=True)
         except (BackupError, ValueError, OSError) as error:
             self.status.set(f'DRTV-job kan ikke starte: {error}')
             return
@@ -633,6 +671,7 @@ class App:
         if action == 'backup':
             self.start_button.configure(text=f'Downloader {len(episode_ids)} valgte')
         self.status.set({'catalog': 'Henter sæsoner og episoder…',
+                         'diagnose': 'Undersøger afspilningsoplysninger for valgte episoder. Ingen backup startes.',
                          'backup': f'Behandler {len(episode_ids or [])} valgte episoder. Allerede verificerede filer springes over.',
                          'login': 'Log ind i browseren, og vælg profil. Kodeord skal kun skrives hos DR.'}[action])
         self.append(f'\n── {action}: {url} ──\n')
@@ -661,6 +700,8 @@ class App:
                     self.status.set('Stoppet. Delvise downloads er bevaret. Start igen for at genoptage.')
                 elif value:
                     self.status.set(f'Ikke fuldført (exitkode {value}). Se loggen; prøv eventuelt at logge ind igen.')
+                    if self.action == 'diagnose' and (self.cache / 'playback-diagnostic.json').is_file():
+                        self.completed()
                 else:
                     self.completed()
                 self.refresh_file_status()
@@ -675,6 +716,8 @@ class App:
                 self.status.set(f'{cat["title"]} · {len(cat["seasons"])} sæson(er) · {len(cat["episodes"])} episoder')
             elif self.action == 'login':
                 self.status.set('Login gemt privat. Du kan nu starte download.')
+            elif self.action == 'diagnose':
+                self.show_diagnostic_report()
             else:
                 if not self.catalog_episodes and (self.active_output / 'catalog.json').is_file():
                     self.show_catalog(json.loads((self.active_output / 'catalog.json').read_text()))
@@ -686,6 +729,30 @@ class App:
                 self.refresh_file_status()
         except (OSError, ValueError, KeyError) as error:
             self.status.set(f'Processen sluttede, men resultatet kunne ikke læses: {type(error).__name__}. Se loggen.')
+
+    def show_diagnostic_report(self):
+        report = json.loads((self.cache / 'playback-diagnostic.json').read_text())
+        dialog = tk.Toplevel(self.root)
+        dialog.title('TV · Afspilningsdiagnose')
+        dialog.geometry('850x500')
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='Afspilningsdiagnose', style='Title.TLabel').pack(anchor='w')
+        ttk.Label(frame, text='Tjenestens oplysninger — ikke en dekryptering eller garanti for download. Ingen backup startet.',
+                  wraplength=800).pack(anchor='w', pady=8)
+        self.diagnostic_text = ScrolledText(frame, wrap='word', borderwidth=0, height=8,
+                                            background=self.log.cget('background'), foreground=self.log.cget('foreground'),
+                                            font='TkDefaultFont')
+        self.diagnostic_text.pack(fill='both', expand=True)
+        for episode in report['episodes']:
+            diagnostic = episode['diagnostic']
+            self.diagnostic_text.insert('end', episode['title'] + '\n' + diagnostic['summary'] + '\n')
+            for stream in diagnostic.get('streams', []):
+                self.diagnostic_text.insert('end', '  ' + json.dumps(stream, ensure_ascii=False) + '\n')
+            self.diagnostic_text.insert('end', '\n')
+        self.diagnostic_text.configure(state='disabled')
+        ttk.Button(frame, text='Luk', command=dialog.destroy).pack(anchor='e', pady=(8, 0))
+        self.status.set(f'Diagnose færdig for {len(report["episodes"])} episode(r). Se rapportvinduet — ingen backup startet.')
 
     def stop(self):
         if self.job:
@@ -708,9 +775,11 @@ class App:
                     'Stop det aktive job og luk? Delvise downloads bevares.', parent=self.root):
                 return
             self.closing = True
+            self.subscriptions.close()
             self.close_file_status()
             self.stop()
         else:
+            self.subscriptions.close()
             self.close_file_status()
             if self.poll_id:
                 self.root.after_cancel(self.poll_id)
@@ -720,7 +789,8 @@ class App:
 def main():
     os.umask(0o077)
     root = tk.Tk()
-    App(root)
+    workspace = Path(os.environ.get('TV_BACKUP_WORKSPACE', str(ROOT))).expanduser()
+    App(root, workspace=workspace)
     root.mainloop()
 
 

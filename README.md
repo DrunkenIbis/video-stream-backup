@@ -7,8 +7,12 @@ Linux-program med grafisk brugerflade til privat offlinebackup af legitimt tilg�
 ## Funktioner
 
 - **Episodevalg:** hent kun de markerede episoder. Downloadknappen viser antal valgte.
+- **Direkte episodelinks:** et link til en enkelt episode viser og henter kun den episode, også ved numeriske links uden titel.
+- **Program- og filmlinks:** enkeltstående titler på `/program/` vises som ét program uden opdigtede sæson-/episodenumre og gemmes som `<titel>/<titel>.mp4`.
+- **Cover og baggrund:** tilbudte katalogbilleder gemmes som JPEG-sidefiler ved siden af videoen.
 - **Kvalitetsstyring:** bedste tilgængelige eller højst 1080p, 720p eller 480p.
 - **Ingen opskalering eller videogenkodning:** video og lyd kopieres fra den valgte kilde.
+- **Alle lydsprog som standard:** tilbudte lydsprog gemmes som separate, valgbare spor, også når sproget er ukendt. Dansk er ikke et krav.
 - **Undertekster:** indlejret i MP4, separate UTF-8 SRT-filer eller begge dele. Ingen burn-in.
 - **Læsbare filnavne:** `Serienavn S01E02 Episodetitel.mp4`, med danske tegn bevaret.
 - **Verificering:** lyd/video, varighed, fuld dekodning og SHA-256 kontrolleres før en download meldes færdig.
@@ -17,6 +21,10 @@ Linux-program med grafisk brugerflade til privat offlinebackup af legitimt tilg�
 - **Lokale mapper og netværksdrev:** vælg allerede monterede delinger og undermapper.
 - **Hastighed og pauser:** begræns overførselshastigheden og vælg tilfældige pauser mellem episoder.
 - **Mørkt eller lyst tema:** kompakte knapper, systemskrifter og gemte præferencer.
+- **Abonnementer:** overvåg TV-links med individuelle intervaller og hent nye episoder automatisk, også efter GUI'en lukkes.
+- **Docker eller desktop:** samme abonnementsmotor, downloadkode og filverifikation; ingen separat downloader i containeren.
+
+Det mørke Tkinter-tema bruger neutrale mørkegrå flader, diskrete kanter og blå primærknapper inspireret af en kompakt desktop-afspiller. Tastaturfokus og deaktiverede knapper har særskilte tilstande. Temaet kræver ikke Qt og kan fortsat skiftes til lyst med **Mørkt tema**-kontakten.
 
 ## Installation
 
@@ -54,7 +62,7 @@ Launcheren foretrækker systemets Python/Tkinter til GUI'en for at bruge systeme
 
 1. Start programmet med `./start-gui.sh`.
 2. Brug login-knappen, og log selv ind i browseren. Vælg profil, hvis tjenesten kræver det.
-3. Indsæt et understøttet TV-link til en serie eller sæson, og klik **Vis episoder**.
+3. Indsæt et understøttet TV-link til en serie, sæson, episode eller et program, og klik **Vis episoder**. Et episode-/programlink giver kun den ene titel i listen.
 4. Vælg gemmested og eventuelt mappen med dine `ffmpeg`- og `ffprobe`-programmer. Et tomt FFmpeg-felt bruger systemets `PATH`.
 5. Vælg kvalitet, undertekstplacering og eventuelt hastighedsgrænse eller pauser.
 6. Markér episoder med Ctrl+klik, Shift+klik eller **Markér alle**.
@@ -72,7 +80,9 @@ Dette er valg af en eksisterende kildestrøm, **ikke lokal nedkonvertering**. Ev
 
 Et nyt kvalitetsvalg ændrer ikke eksisterende filer med det samme. Ved næste job kan en markeret episode blive hentet i den nye kvalitet og erstatte den gamle MP4 efter kontrol. Tag selv en kopi, hvis begge versioner ønskes bevaret. Fejlet kvalitetsudskiftning bevarer den tidligere MP4 og verifikationsrecord.
 
-### Undertekster
+### Lyd og undertekster
+
+Lydspor hentes som standard på alle tilbudte sprog. Vælg lydspor i afspillerens lydmenu. Sprogmarkeringer kommer fra kilden; ukendt eller udenlandsk lyd ommærkes ikke til dansk. Der oprettes ikke dubletter af samme spor alene for forskellige bitrater. Manglende ekstra lydspor i en ældre backup kræver en ny kontrolleret download; den eksisterende video bevares, indtil erstatningen er verificeret.
 
 | Valg | Resultat |
 |---|---|
@@ -84,6 +94,12 @@ Kun tilbudte undertekster kan hentes. Formatering kan forenkles ved konvertering
 
 Brug afspillerens undertekstmenu til at aktivere indlejrede spor eller indlæse en separat `.srt`. Afspilleres automatiske indlæsning varierer. Programmet opfinder ikke manglende undertekster og brænder ikke tekst ind i billedet.
 
+### Cover og baggrund
+
+Efter en verificeret download eller et verificeret skip hentes de billeder, der tilbydes i kataloget. De gemmes som `<videonavn>-poster.jpg` og `<videonavn>-fanart.jpg` i samme mappe som MP4-filen. Billederne indlejres ikke i videoen, og automatisk visning afhænger af din afspiller eller medieserver.
+
+Manglende billeder opfindes ikke. Tjenesten kan bruge samme motiv til cover og baggrund eller kun tilbyde et fælles seriebillede. Eksisterende billedfiler bevares, også dine egne. Billedfejl logges særskilt og gør ikke en allerede verificeret video ugyldig. Billedhentning ændrer ikke kravene til login, geografi eller DRM-fri video.
+
 ### Filstatus og netværksdrev
 
 Filstatuskolonnen undersøger den valgte destinationsmappe. **Hentet · tidligere verificeret** betyder, at filens identitet, størrelse og registrerede sidefiler matcher den tidligere verifikation. Det er ikke en frisk hash- eller dekodningskontrol; ændringer med uændret størrelse kan overses. Download-/skip-forløbet udfører den fulde kontrol.
@@ -94,7 +110,37 @@ Mappevælgeren viser allerede monterede netværksdrev. Tilslut nye delinger genn
 
 Hastighed angives i decimale `kB/s` eller `MB/s`; `0` er ubegrænset. Grænsen gælder medieoverførslen, ikke browseren eller hele maskinens trafik.
 
-Pauser vælges mellem et minimum og maksimum og placeres efter en nyhentet episode før næste autorisation. Ingen pause før første eller efter sidste episode, eller efter et verificeret skip. Computeren og programmet skal forblive tændt; dette er ikke en baggrundsplanlægger.
+Pauser vælges mellem et minimum og maksimum og placeres efter en nyhentet episode før næste autorisation. Ingen pause før første eller efter sidste episode, eller efter et verificeret skip. Computeren skal forblive tændt. Manuelle jobs stopper ved lukning; abonnementer kører i den separate baggrundsservice.
+
+## Abonnementer og automatisk download
+
+1. Vælg et **eksisterende** gemmested og ønsket kvalitet/undertekster/hastighed i hovedvinduet.
+2. Åbn **Abonnementer…**, indsæt TV-linket og vælg tjekinterval i minutter (1–10080).
+3. Klik **Tilføj abonnement**. Indstillingerne kopieres til abonnementet; senere ændringer i hovedvinduet ændrer ikke allerede oprettede abonnementers downloadindstillinger.
+4. Første **vellykkede** katalogtjek gemmer startlisten uden at hente gamle episoder. Hvis tilmeldingen sker uden netværk, er det altså først ved det første vellykkede tjek, at denne startliste fastlægges.
+5. Efterfølgende tjek behandler kun episode-id'er, der ikke var på startlisten. Et mislykket download forbliver kvalificeret til næste forsøg.
+
+**Tjek nu** fremrykker næste tjek. **Gem interval for valgt** ændrer intervallet. **Pause / genoptag** pauser eller genoptager abonnementet; et aktivt baggrundstjek afbrydes også ved pause. **Fjern abonnement** stopper overvågningen uden at slette videoer. Hovedvinduets Stop-knap gælder fortsat kun manuelle jobs.
+
+Der køres én automatisk kontrol ad gangen pr. database. Langvarige downloads kan derfor forsinke andre abonnementers tjek; der oprettes ikke parallelle jobs for hvert overskredet interval. Eksisterende nye episoder går gennem den fælles downloadmotors fulde verifikation og springes over, når de matcher. Dette kan kræve autorisation, manifestopslag og lokal dekodning ved senere tjek, men ikke genhentning af en allerede verificeret mediestrøm. En slettet eller beskadiget fil kan blive hentet igen. Episoder fra startlisten bliver fortsat ikke hentet automatisk, selv hvis de mangler lokalt.
+
+Gemmestedet skal eksistere og være tilgængeligt. Et ændret filsystem/device eller manglende mappe stopper tjekket frem for at oprette en erstatningsmappe på den lokale disk. En remount kan kræve nærmere kontrol; der er ikke en universel netværksdrev-identifikation.
+
+### Desktop-baggrundsservice
+
+GUI'en starter automatisk en separat service ved tilmelding/genoptagelse og ved åbning med aktive abonnementer. Den fortsætter, når alle programvinduer lukkes. Status vises i abonnementsvinduet; detaljer logges i `.gui/subscriptions.log` med logrotation. SQLite-databasen ligger i `.gui/subscriptions.sqlite3` og skal blive på en lokal disk, ikke et netværksdrev.
+
+Denne mekanisme installerer **ikke** autostart ved boot eller login. Efter genstart åbnes desktopappen igen, eller den samme service startes fra terminalen:
+
+```bash
+.venv/bin/python subscription_service.py serve
+```
+
+Serviceforløbet kræver en tændt, vågen computer, tilgængeligt netværk og en gyldig, normalt oprettet login-session. Logout kan afslutte brugerens processer afhængigt af systemet. Et udløbet login giver fejlstatus; log ind igen gennem desktopappen. Der er ingen omgåelse af adgangskontrol.
+
+### Docker / NAS
+
+Se [CONTAINER.md](CONTAINER.md) for image, mounts, login-session og administrationskommandoer. Containeren bruger samme `subscriptions.py`, `subscription_service.py` og downloadmotor som desktopappen, men ingen Tkinter eller desktop-session. Den har ingen webgrænseflade og administreres gennem CLI. Containeropsætningen har sin egen abonnementsdatabase og containerstier; den er ikke automatisk synkroniseret med desktopappens liste. Del kun en database mellem processer, hvis stier og filsystemlåse faktisk er identiske; kør ikke to uafhængige databaser mod samme bibliotek uden omtanke.
 
 ## Output
 
@@ -107,6 +153,8 @@ downloads/
     Season 01/
       Serienavn S01E02 Episodetitel.mp4
       Serienavn S01E02 Episodetitel.srt
+      Serienavn S01E02 Episodetitel-poster.jpg
+      Serienavn S01E02 Episodetitel-fanart.jpg
       Serienavn S01E02 Episodetitel.metadata.json
       Serienavn S01E02 Episodetitel.verified.json
 ```
@@ -124,6 +172,12 @@ Eksisterende filer kan genfindes via episode-id ved titelændringer. Navnekollis
 - Sessionsudløb kræver nyt normalt login. Sletning af den lokale sessionsfil tilbagekalder ikke nødvendigvis sessionen hos udbyderen.
 
 ## Begrænsninger
+
+### Diagnose ved afspilningsfejl
+
+Hent episodelisten, markér den berørte episode, og vælg **Diagnose af valgte…** ved videokvaliteten. Rapporten skelner mellem udtrykkeligt angivet DRM, manglende/ukendte DRM-oplysninger, ukendte formater, tomme videosvar og adgangsfejl. Den normale browser anvendes til afspilningsopslaget, men downloadmotoren startes ikke. Browseren kan foretage almindelige afspilningsanmodninger under opslaget.
+
+Rapporten vises i et vindue og gemmes i `.gui/playback-diagnostic.json`. Den indeholder ikke streamadresser, headers, cookies eller tokens. En positiv DRM-fri markering er kun tjenestens metadata — ikke en garanti for, at hele videoen kan downloades. Funktionen ændrer ikke DRM-kontrollen og omgår ingen adgangsbegrænsninger.
 
 - Programmet har en **tjenestespecifik integration**; det generiske projektnavn betyder ikke, at alle TV-tjenester eller vilkårlige videolinks understøttes.
 - Kun video on demand, ikke live-TV.

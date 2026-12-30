@@ -13,10 +13,28 @@ import subprocess
 import uuid
 
 import yt_dlp
+from yt_dlp.extractor.generic import GenericIE
 from episode_files import episode_stem, migrate_legacy_files, EpisodeMigrationError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import build_opener, ProxyHandler
 import xml.etree.ElementTree as ET
+
+
+class _AudioGenericIE(GenericIE):
+    """Keep DASH roles distinct before yt-dlp merges equivalent period formats."""
+
+    def __init__(self, downloader, audio_roles):
+        super().__init__(downloader)
+        self.audio_roles = audio_roles
+
+    def _merge_mpd_periods(self, periods):
+        def labelled_periods():
+            for period in periods:
+                for fmt in period['formats']:
+                    if fmt.get('format_id') in self.audio_roles:
+                        fmt['role'] = self.audio_roles[fmt['format_id']]
+                yield period
+        return super()._merge_mpd_periods(labelled_periods())
 
 
 class _QuietLogger:
@@ -50,7 +68,22 @@ def _hash(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def verify_media(path, ffmpeg_location=None, expected_duration=None):
+def _iso_language(language):
+    """Normalize declared ISO language labels; missing labels remain undetermined."""
+    from yt_dlp.utils import ISO639Utils
+    lang = (language or 'und').lower().split('-')[0]
+    return ISO639Utils.short2long(lang) or (lang if re.fullmatch(r'[a-z]{3}', lang) else 'und')
+
+
+def _audio_key(fmt):
+    # Extractor role/name distinguishes commentary and audio description. Strip
+    # bitrate-only differences, not names: multiple roles can share a language.
+    role = fmt.get('role') or fmt.get('format_note') or ''
+    role = re.sub(r'\b\d+(?:\.\d+)?\s*k(?:bps|b/s)?\b', '', str(role).lower()).strip(' ,-_')
+    return (_iso_language(fmt.get('language')), role)
+
+
+def verify_media(path, ffmpeg_location=None, expected_duration=None, *, expected_audio_languages=None, expected_audio_roles=None):
     """Probe required streams and finite duration, then decode all A/V fully."""
     ffmpeg, ffprobe = _tools(ffmpeg_location)
     probe = json.loads(_run([ffprobe, '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(path)]))
@@ -63,9 +96,18 @@ def verify_media(path, ffmpeg_location=None, expected_duration=None):
         if not math.isfinite(expected) or expected <= 0 or abs(duration - expected) > max(2, expected * 0.02):
             raise MediaBackupError('Duration does not match expected episode length')
     _run([ffmpeg, '-v', 'error', '-xerror', '-err_detect', 'explode', '-i', str(path), '-map', '0:v', '-map', '0:a', '-f', 'null', '-'])
+    audio_languages = [_iso_language(s.get('tags', {}).get('language'))
+                       for s in probe['streams'] if s['codec_type'] == 'audio']
+    if expected_audio_languages is not None and audio_languages != expected_audio_languages:
+        raise MediaBackupError('Audio stream count or language inventory mismatch')
+    audio_roles = [s.get('tags', {}).get('handler_name', '')
+                   for s in probe['streams'] if s['codec_type'] == 'audio']
+    if expected_audio_roles is not None and audio_roles != expected_audio_roles:
+        raise MediaBackupError('Audio role labels mismatch')
     video = next(s for s in probe['streams'] if s['codec_type'] == 'video')
     return {'duration': duration, 'height': video.get('height'), 'width': video.get('width'),
-            'sha256': _hash(Path(path)), 'size': Path(path).stat().st_size, 'full_decode': True}
+            'sha256': _hash(Path(path)), 'size': Path(path).stat().st_size, 'full_decode': True,
+            'audio_count': len(audio_languages), 'audio_languages': audio_languages}
 
 
 def verify_subtitles(path, expected_count, ffmpeg_location=None):
@@ -78,10 +120,13 @@ def verify_subtitles(path, expected_count, ffmpeg_location=None):
         _run([ffmpeg, '-v', 'error', '-xerror', '-i', str(path), '-map', f'0:s:{index}', '-f', 'srt', '-'])
 
 
-def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, allow_unknown_audio=False, trusted_api_audio_language=None, api_subtitles=None, subtitle_mode='both', rate_limit=0, preferred_audio_language='da', max_height=0):
+def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, allow_unknown_audio=False, trusted_api_audio_language=None, api_subtitles=None, subtitle_mode='both', rate_limit=0, preferred_audio_language='all', max_height=0):
     """Download an authorized clear VOD, preserving A/V bitstreams in MP4.
 
-    Return {'status': 'downloaded'|'skipped', 'path': absolute MP4 path}.
+    Return status, absolute path, subtitle inventory status, audio_count and
+    audio_languages (actual MP4 ISO-639-2 labels, including undetermined 'und').
+    Default 'all' retains every offered language/role, one best rendition each.
+    Explicit preferred_audio_language='da'/'en' selects one track instead.
     Readable final names; stable UUID5 staging permits resume after title changes.
     max_height=0 selects best; a positive cap selects only known source heights
     at or below it, never scaling. Skips require fresh dimensions and matching
@@ -92,7 +137,7 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
     unidentifiable legacy fragments are retained but not reused.
     trusted_api_audio_language='da' (or 'dan') is a caller assertion from an
     authenticated API, not an auditory check. It may override a mislabeled
-    manifest only when exactly one audio language is offered; provenance is
+    manifest only in explicit Danish mode with one offered language; provenance is
     recorded and later skips require the same explicit trust assertion.
     Call serially for each episode/output directory (no concurrent-writer lock).
     Stable partial files permit yt-dlp resume. Never persist extraction JSON,
@@ -142,7 +187,8 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
     except (EpisodeMigrationError, OSError, ValueError):
         raise MediaBackupError('Safe filename migration failed; retained files must be checked before retry') from None
     ffmpeg, _ = _tools(ffmpeg_location)
-    inspect_manifest(stream_url)
+    manifest_audio_roles = {}
+    inspect_manifest(stream_url, audio_roles=manifest_audio_roles)
     work = root / ('.' + legacy_stem + '.partial')
     work.mkdir(exist_ok=True, mode=0o700)
     opts = {
@@ -154,6 +200,7 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         'ratelimit': rate_limit or None, 'concurrent_fragment_downloads': 1,
         'skip_unavailable_fragments': False, 'socket_timeout': 30,
         'hls_prefer_native': True, 'noplaylist': True,
+        'allow_multiple_audio_streams': True, 'allow_multiple_video_streams': True,
         'writesubtitles': True, 'subtitleslangs': ['all'], 'subtitlesformat': 'best',
         'outtmpl': str(work / 'source.%(ext)s'), 'merge_output_format': 'mp4',
     }
@@ -161,15 +208,25 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         opts['ffmpeg_location'] = str(ffmpeg_location)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(_url(stream_url), download=False, ie_key='Generic')
+            extractor = _AudioGenericIE(ydl, manifest_audio_roles)
+            ydl.add_info_extractor(extractor)
+            info = ydl.extract_info(_url(stream_url), download=False, ie_key=extractor.ie_key())
             if not info or info.get('_type') in ('playlist', 'multi_video') or info.get('is_live'):
                 raise MediaBackupError('Only a single finite media manifest is supported')
             selected = select_formats(info.get('formats', [info]), allow_unknown_audio, trusted_api_audio_language, preferred_audio_language, max_height)
             video = next(f for f in selected if f.get('vcodec') != 'none')
+            audio_inventory = [{'language': _audio_key(f)[0], 'role': _audio_key(f)[1]}
+                               for f in selected if f.get('acodec') != 'none']
+            api_override = (preferred_audio_language in ('da', 'dan')
+                            and trusted_api_audio_language in ('da', 'dan')
+                            and not any(a['language'] == 'dan' for a in audio_inventory))
+            expected_audio = ['dan' if api_override else a['language'] for a in audio_inventory]
+            expected_roles = [a['role'] or expected_audio[i] for i, a in enumerate(audio_inventory)]
             selected_video = {key: video.get(key) for key in ('height', 'width', 'fps', 'tbr')}
             # Hash identifiers/resources, never persist URLs or extractor metadata.
             identity = [{key: f.get(key) for key in ('format_id', 'height', 'width', 'fps', 'tbr', 'vcodec', 'acodec', 'language')} for f in selected]
-            selection_id = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+            selection_id = hashlib.sha256(json.dumps(
+                [identity, preferred_audio_language, audio_inventory, expected_audio], sort_keys=True).encode()).hexdigest()
             selected_video['selection_id'] = selection_id
             partial_root = work
             work = partial_root / f'quality-{max_height}-{selection_id}'
@@ -179,13 +236,18 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
             legacy_source = partial_root / 'source.mp4'
             if not max_height and legacy_source.is_file() and not any(work.iterdir()):
                 try:
-                    legacy_probe = verify_media(legacy_source, ffmpeg_location)
-                    if (video.get('height') and legacy_probe['height'] == video['height']
+                    proof = partial_root / 'source.audio.json'
+                    source_proven = (proof.is_file() and json.loads(proof.read_text()) ==
+                                     {'selection_id': selection_id, 'audio_inventory': audio_inventory})
+                    legacy_probe = verify_media(legacy_source, ffmpeg_location,
+                                                expected_audio_languages=None if source_proven else expected_audio)
+                    if (legacy_probe['audio_count'] == len(expected_audio)
+                            and video.get('height') and legacy_probe['height'] == video['height']
                             and (not video.get('width') or legacy_probe['width'] == video['width'])):
                         for old in partial_root.glob('source.*'):
                             if old.is_file():
                                 old.replace(work / old.name)
-                except MediaBackupError:
+                except (MediaBackupError, OSError, ValueError):
                     pass
             ydl.params['outtmpl']['default'] = str(work / 'source.%(ext)s')
             if api_subtitles:
@@ -219,9 +281,13 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
                 try:
                     saved = json.loads(record.read_text())
                     old_sidecars = saved.get('sidecars', {})
-                    verified = verify_media(final, ffmpeg_location, episode.get('duration'))
+                    verified = verify_media(final, ffmpeg_location, episode.get('duration'),
+                                            expected_audio_languages=expected_audio, expected_audio_roles=expected_roles)
                     language_ok = saved.get('audio_language') in (('da', 'dan') if preferred_audio_language in ('da', 'dan') else (preferred_audio_language,)) or (allow_unknown_audio and saved.get('audio_language') == 'unknown')
-                    if saved.get('audio_language_source') == 'trusted_api':
+                    if preferred_audio_language == 'all':
+                        language_ok = (saved.get('audio_policy') == 'all'
+                                       and saved.get('audio_inventory') == audio_inventory)
+                    if preferred_audio_language != 'all' and saved.get('audio_language_source') == 'trusted_api':
                         language_ok = trusted_api_audio_language in ('da', 'dan')
                     sidecars_ok = 'sidecars' in saved and all(
                         Path(name).name == name and _hash(root / name) == digest
@@ -260,7 +326,8 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
                         if not any(partial_root.iterdir()):
                             partial_root.rmdir()
                         return {'status': 'skipped', 'path': str(final), 'subtitle_count': len(subtitle_inventory),
-                                'subtitle_status': 'available' if subtitle_inventory else 'not_offered'}
+                                'subtitle_status': 'available' if subtitle_inventory else 'not_offered',
+                                'audio_count': verified['audio_count'], 'audio_languages': verified['audio_languages']}
                 except (MediaBackupError, ValueError, OSError):
                     pass
             # Preserve ownership and the previous verified file across failed replacements.
@@ -271,6 +338,15 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         sources = [p for p in work.glob('source.*') if p.suffix in ('.mp4', '.mkv', '.webm', '.ts') and p.name.count('.') == 1]
         if len(sources) != 1:
             raise MediaBackupError('Downloaded media output is ambiguous or missing')
+        try:
+            source_probe = verify_media(sources[0], ffmpeg_location)
+            if source_probe['audio_count'] != len(expected_audio):
+                raise MediaBackupError('Downloaded audio stream count does not match selected inventory')
+        except MediaBackupError:
+            sources[0].replace(work / ('rejected-' + sources[0].name + '.invalid'))
+            raise
+        (work / 'source.audio.json').write_text(json.dumps(
+            {'selection_id': selection_id, 'audio_inventory': audio_inventory}))
         subtitles = sorted(p for p in work.glob('source.*') if p.suffix in ('.vtt', '.srt', '.ass', '.ssa', '.ttml'))
         if len(subtitles) != len(requested_subtitles):
             raise MediaBackupError('Subtitle download inventory mismatch; no success record written')
@@ -290,7 +366,7 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         cmd = [ffmpeg, '-v', 'error', '-y', '-i', str(sources[0])]
         for sub in embedded_subtitles:
             cmd += ['-i', str(sub)]
-        cmd += ['-map', '0:v:0', '-map', '0:a:0']
+        cmd += ['-map', '0:v:0', '-map', '0:a']
         for index in range(len(embedded_subtitles)):
             cmd += ['-map', f'{index + 1}:0']
         cmd += ['-map_metadata', '-1', '-c:v', 'copy', '-c:a', 'copy', '-c:s', 'mov_text']
@@ -302,10 +378,9 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
                     f'-metadata:s:s:{index}', f'handler_name={label}',
                     f'-metadata:s:s:{index}', f'title={label}',
                     f'-disposition:s:{index}', 'default' if index == 0 else '0']
-        selected_language = next(((f.get('language') or 'unknown').lower()
-                                  for f in selected if f.get('acodec') != 'none'), 'unknown')
-        if selected_language in ('da', 'dan') or trusted_api_audio_language in ('da', 'dan'):
-            cmd += ['-metadata:s:a:0', 'language=dan']
+        for index, language in enumerate(expected_audio):
+            cmd += [f'-metadata:s:a:{index}', f'language={language}',
+                    f'-metadata:s:a:{index}', f'handler_name={expected_roles[index]}']
         for key, tag in [('title', 'title'), ('series', 'show'), ('season_number', 'season_number'), ('episode_number', 'episode_sort')]:
             if episode.get(key) is not None:
                 value = str(episode[key])
@@ -315,7 +390,8 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         cmd += ['-movflags', '+faststart', str(pending)]
         try:
             _run(cmd)
-            verified = verify_media(pending, ffmpeg_location, episode.get('duration'))
+            verified = verify_media(pending, ffmpeg_location, episode.get('duration'),
+                                    expected_audio_languages=expected_audio, expected_audio_roles=expected_roles)
             if ((max_height and (not verified.get('height') or verified['height'] > max_height))
                     or (video.get('height') and verified.get('height') != video['height'])
                     or (video.get('width') and verified.get('width') != video['width'])):
@@ -338,13 +414,15 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         verified['manifest_audio_languages'] = sorted(language if re.fullmatch(r'[a-z]{2,3}(?:-[a-z0-9]+)*|unknown', language) else 'unknown' for language in languages)
         verified['audio_language_source'] = 'manifest'
         verified['auditory_language_verified'] = False
-        if verified['audio_language'] not in ('da', 'dan', preferred_audio_language):
+        if preferred_audio_language != 'all' and verified['audio_language'] not in ('da', 'dan', preferred_audio_language):
             if trusted_api_audio_language and len(languages) == 1:
                 verified['audio_language'] = 'da'
                 verified['audio_language_source'] = 'trusted_api'
             else:
                 verified['audio_language'] = 'unknown'
                 verified['audio_language_source'] = 'unknown_opt_in'
+        verified['audio_policy'] = preferred_audio_language
+        verified['audio_inventory'] = audio_inventory
         verified['max_height'] = max_height
         verified['selected_video'] = selected_video
         verified['subtitle_inventory'] = subtitle_inventory
@@ -372,7 +450,8 @@ def download_episode(episode, stream_url, output_root, ffmpeg_location=None, *, 
         if not any(partial_root.iterdir()):
             partial_root.rmdir()
         return {'status': 'downloaded', 'path': str(final), 'subtitle_count': len(subtitle_inventory),
-                'subtitle_status': 'available' if subtitle_inventory else 'not_offered'}
+                'subtitle_status': 'available' if subtitle_inventory else 'not_offered',
+                'audio_count': verified['audio_count'], 'audio_languages': verified['audio_languages']}
     except MediaBackupError:
         raise
     except Exception:
@@ -388,14 +467,18 @@ def _validate_max_height(max_height):
         raise MediaBackupError('Maximum height must be a nonnegative integer; 0 means best')
 
 
-def select_formats(formats, allow_unknown_audio=False, trusted_api_audio_language=None, preferred_audio_language='da', max_height=0):
-    """Best video + Danish audio; optional API vouch only for a single language."""
+def select_formats(formats, allow_unknown_audio=False, trusted_api_audio_language=None, preferred_audio_language='all', max_height=0):
+    """Best video and best rendition of every language/role by default.
+
+    Explicit ISO language selection retains the legacy single-track policy.
+    API language vouching is ignored in all-language mode: never relabel tracks.
+    """
     _validate_max_height(max_height)
     if trusted_api_audio_language not in (None, 'da', 'dan'):
         raise MediaBackupError('Trusted API language must be da or dan')
     if not re.fullmatch(r'[a-z]{2,3}', preferred_audio_language):
         raise MediaBackupError('Explicit audio language must be an ISO language code')
-    if trusted_api_audio_language and preferred_audio_language not in ('da', 'dan'):
+    if trusted_api_audio_language and preferred_audio_language not in ('all', 'da', 'dan'):
         raise MediaBackupError('Explicit audio selection conflicts with Danish API override')
     if any(f.get('has_drm') for f in formats):
         raise MediaBackupError('DRM formats are not supported')
@@ -407,8 +490,10 @@ def select_formats(formats, allow_unknown_audio=False, trusted_api_audio_languag
         allowed = audio
     if not allowed and trusted_api_audio_language and len({(f.get('language') or 'unknown').lower() for f in audio}) == 1:
         allowed = audio
+    if preferred_audio_language == 'all':
+        allowed = audio
     if not allowed:
-        raise MediaBackupError('Danish audio unavailable or language unknown')
+        raise MediaBackupError('Requested audio unavailable or language unknown')
     video = [f for f in formats if f.get('vcodec') != 'none' and (f.get('acodec') == 'none' or f in allowed)]
     if max_height:
         video = [f for f in video if isinstance(f.get('height'), (int, float))
@@ -417,6 +502,20 @@ def select_formats(formats, allow_unknown_audio=False, trusted_api_audio_languag
         raise MediaBackupError('No video with known height within the requested cap' if max_height else 'Video unavailable')
     rank = lambda f: tuple(f.get(k) or 0 for k in ('height', 'width', 'fps', 'tbr', 'abr'))
     best = max(video, key=rank)
+    if preferred_audio_language == 'all':
+        groups = {}
+        for fmt in allowed:
+            groups.setdefault(_audio_key(fmt), []).append(fmt)
+        selected = [best]
+        included = _audio_key(best) if best.get('acodec') != 'none' else None
+        for key, candidates in groups.items():
+            if key == included:
+                continue
+            # Audio-only renditions avoid fetching duplicate video. Combined
+            # renditions remain valid when they are the only source of a track.
+            separate = [f for f in candidates if f.get('vcodec') == 'none']
+            selected.append(max(separate or candidates, key=lambda f: tuple(f.get(k) or 0 for k in ('abr', 'asr', 'tbr'))))
+        return selected
     if best.get('acodec') != 'none':
         return [best]
     separate = [f for f in allowed if f.get('vcodec') == 'none']
@@ -432,7 +531,7 @@ def _url(url):
     return url
 
 
-def inspect_manifest(url, _seen=None):
+def inspect_manifest(url, _seen=None, *, audio_roles=None):
     """Inspect every HLS rendition (including audio/subtitles), or a DASH MPD.
 
     Reject all HLS encryption, even AES-128, live playlists, XML external
@@ -484,6 +583,25 @@ def inspect_manifest(url, _seen=None):
                 raise MediaBackupError('Protected DASH is not supported')
             if any(k.split('}')[-1] == 'href' for k in node.attrib):
                 raise MediaBackupError('External DASH references are not supported')
+        if audio_roles is not None:
+            # yt-dlp currently omits DASH Role metadata. Bind it to exact
+            # representation IDs, keeping distinct soundtracks of one language.
+            for adaptation in root.iter():
+                if adaptation.tag.split('}')[-1] != 'AdaptationSet':
+                    continue
+                for representation in adaptation:
+                    if representation.tag.split('}')[-1] != 'Representation':
+                        continue
+                    roles = sorted({node.get('value', '') for parent in (adaptation, representation)
+                                    for node in parent if node.tag.split('}')[-1] == 'Role'})
+                    if roles and representation.get('id'):
+                        role = ', '.join(roles)
+                        if not re.fullmatch(r'[A-Za-z0-9 ,_-]{1,160}', role):
+                            raise MediaBackupError('Unsupported DASH audio role label')
+                        key = representation.get('id')
+                        if key in audio_roles and audio_roles[key] != role:
+                            raise MediaBackupError('Ambiguous DASH representation role')
+                        audio_roles[key] = role
         return 'dash'
     except MediaBackupError:
         raise

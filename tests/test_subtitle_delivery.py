@@ -67,7 +67,7 @@ class DeliveryTests(unittest.TestCase):
         master.write_text(master.read_text().replace('LANGUAGE="da"', 'LANGUAGE="en"'))
         ep = {'id': 'explicit-english-label', 'duration': 2}
         with self.assertRaises(media.MediaBackupError):
-            media.download_episode(ep, f.base+'master.m3u8', f.root/'out')
+            media.download_episode(ep, f.base+'master.m3u8', f.root/'out', preferred_audio_language='da')
         result = media.download_episode(ep, f.base+'master.m3u8', f.root/'out', preferred_audio_language='en')
         saved = json.loads(Path(result['path']).with_suffix('.verified.json').read_text())
         self.assertEqual(saved['audio_language'], 'en')
